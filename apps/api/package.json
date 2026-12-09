@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "prisma generate",
     "dev": "nodemon --config nodemon.json",
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",

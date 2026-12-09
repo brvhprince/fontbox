@@ -16,12 +16,13 @@
     "@testcontainers/postgresql": "^10.7.1",
     "@testcontainers/redis": "^10.7.1",
     "@types/supertest": "^2.0.16",
+    "@vitest/coverage-v8": "^1.6.0",
     "execa": "^8.0.1",
     "supertest": "^6.3.4",
     "testcontainers": "^10.7.1",
     "ts-node": "^10.9.2",
+    "turbo": "^2.6.0",
     "vite-tsconfig-paths": "^4.3.2",
-    "vitest": "^1.6.0",
-    "@vitest/coverage-v8": "^1.6.0"
+    "vitest": "^1.6.0"
   }
 }
