@@ -11,6 +11,10 @@ import { db, sessions, users } from "@/db";
 export const SESSION_COOKIE = "fontbox_session";
 const SESSION_DAYS = 60;
 
+/** HTTPS-only cookies in production, unless you're self-hosting over plain http (COOKIE_SECURE=false) */
+const cookieSecure = () =>
+  process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE === "true" : process.env.NODE_ENV === "production";
+
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 export async function createSession(userId: string) {
@@ -20,7 +24,7 @@ export async function createSession(userId: string) {
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: cookieSecure(),
     path: "/",
     expires: expiresAt
   });

@@ -117,7 +117,7 @@ export function FamilyCard({
     <motion.article
       whileHover={{ y: -4 }}
       transition={{ type: "spring", stiffness: 400, damping: 28 }}
-      className="group relative flex flex-col overflow-hidden rounded-3xl border border-line bg-card shadow-soft transition-shadow duration-300 hover:shadow-lift"
+      className="group relative flex h-full flex-col overflow-hidden rounded-3xl border border-line bg-card shadow-soft transition-shadow duration-300 hover:shadow-lift"
     >
       <Link href={`/families/${family.id}`} className="absolute inset-0 z-0" aria-label={family.name} />
 

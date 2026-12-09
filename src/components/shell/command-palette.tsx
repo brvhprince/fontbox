@@ -2,7 +2,8 @@
 
 import { Command } from "cmdk";
 import { FolderHeart, Hash, Heart, Moon, Plus, SearchX, Upload } from "lucide-react";
-import { useRouter } from "next/navigation";
+
+import { useNavigate } from "@/components/shell/nav-progress";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 
@@ -23,7 +24,7 @@ export function CommandPalette({
   onNewProject: () => void;
 }) {
   const lib = useLibrary();
-  const router = useRouter();
+  const navigate = useNavigate();
   const { openPicker } = useUpload();
   const { resolvedTheme, setTheme } = useTheme();
   const [query, setQuery] = useState("");
@@ -78,7 +79,7 @@ export function CommandPalette({
                 <Command.Item
                   key={f.id}
                   value={`font ${f.name} ${f.designer ?? ""} ${f.tagIds.map((t) => tagName.get(t)).join(" ")} ${catName.get(f.categoryId ?? "")?.name ?? ""}`}
-                  onSelect={() => run(() => router.push(`/families/${f.id}`))}
+                  onSelect={() => run(() => navigate(`/families/${f.id}`))}
                   className={itemClass}
                 >
                   <Specimen fileId={f.primaryFileId} className="w-28 shrink-0 truncate text-2xl leading-none">
@@ -103,7 +104,7 @@ export function CommandPalette({
                 <Command.Item
                   key={p.id}
                   value={`project ${p.name}`}
-                  onSelect={() => run(() => router.push(`/projects/${p.id}`))}
+                  onSelect={() => run(() => navigate(`/projects/${p.id}`))}
                   className={itemClass}
                 >
                   <FolderHeart className="size-4 text-muted" />
@@ -117,7 +118,7 @@ export function CommandPalette({
           {lib.tags.length > 0 && query && (
             <Command.Group heading="Tags">
               {lib.tags.map((t) => (
-                <Command.Item key={t.id} value={`tag ${t.name}`} onSelect={() => run(() => router.push(`/?tag=${t.id}`))} className={itemClass}>
+                <Command.Item key={t.id} value={`tag ${t.name}`} onSelect={() => run(() => navigate(`/?tag=${t.id}`))} className={itemClass}>
                   <Hash className="size-4 text-muted" />
                   {t.name}
                 </Command.Item>

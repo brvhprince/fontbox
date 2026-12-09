@@ -3,11 +3,12 @@
 import { ArrowDownAZ, Clock, Grid2x2, Layers, List, Search, Shuffle, Sparkles, Type, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
 import { usePreview } from "@/components/fonts/specimen";
 import { useLibrary } from "@/components/shell/library-context";
+import { useNavigate } from "@/components/shell/nav-progress";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { Chip, SwatchDot } from "@/components/ui/misc";
 import { Slider } from "@/components/ui/slider";
@@ -40,7 +41,7 @@ const greeting = () => {
 export function LibraryView() {
   const lib = useLibrary();
   const params = useSearchParams();
-  const router = useRouter();
+  const navigate = useNavigate();
   const preview = usePreview();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("newest");
@@ -86,7 +87,7 @@ export function LibraryView() {
 
   const surprise = () => {
     const pick = lib.families[Math.floor(Math.random() * lib.families.length)];
-    router.push(`/families/${pick.id}`);
+    navigate(`/families/${pick.id}`);
   };
 
   return (

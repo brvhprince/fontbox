@@ -11,6 +11,7 @@ import { UploadManager, useUpload } from "@/components/upload/upload-manager";
 
 import { CommandPalette } from "./command-palette";
 import { LibraryProvider } from "./library-context";
+import { NavProgress } from "./nav-progress";
 import { Sidebar } from "./sidebar";
 
 type ShellProps = { library: React.ComponentProps<typeof LibraryProvider>["value"]; children: React.ReactNode };
@@ -41,6 +42,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[260px_1fr]">
+      <Suspense>
+        <NavProgress />
+      </Suspense>
       <aside className="sticky top-0 hidden h-dvh border-r border-line/70 lg:block">{sidebar()}</aside>
 
       {/* mobile top bar */}

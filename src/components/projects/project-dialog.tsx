@@ -1,7 +1,8 @@
 "use client";
 
 import { Check } from "lucide-react";
-import { useRouter } from "next/navigation";
+
+import { useNavigate } from "@/components/shell/nav-progress";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
@@ -30,7 +31,7 @@ export function ProjectDialog({
   onOpenChange: (o: boolean) => void;
   project?: ProjectFormValues & { id: string };
 }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [pending, start] = useTransition();
   const [color, setColor] = useState(project?.color ?? SWATCHES[Math.floor(Math.random() * SWATCHES.length)]);
 
@@ -54,7 +55,7 @@ export function ProjectDialog({
       } else {
         const created = await createProject(values);
         onOpenChange(false);
-        router.push(`/projects/${created.id}`);
+        navigate(`/projects/${created.id}`);
       }
     });
   };

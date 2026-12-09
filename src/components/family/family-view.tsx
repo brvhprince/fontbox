@@ -135,7 +135,7 @@ export function FamilyView({ family }: { family: FamilyDetail }) {
               <div className="ml-auto flex flex-wrap items-center gap-3">
                 <div className="flex w-36 items-center gap-2.5">
                   <span className="w-9 text-xs tabular-nums opacity-60">{size}px</span>
-                  <Slider value={size} onValueChange={setSize} min={16} max={220} label="Size" />
+                  <Slider value={size} onValueChange={setSize} min={16} max={220} label="Size" tone="current" />
                 </div>
                 <div className="flex rounded-full bg-current/[0.06] p-0.5">
                   {(["left", "center"] as const).map((a) => (
@@ -198,6 +198,7 @@ export function FamilyView({ family }: { family: FamilyDetail }) {
                       max={a.max}
                       step={(a.max - a.min) / 200}
                       label={a.name}
+                      tone="current"
                     />
                     <span className="w-10 text-right tabular-nums opacity-60">{Math.round(axes[a.tag] ?? a.default)}</span>
                   </div>
