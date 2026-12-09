@@ -1,130 +1,147 @@
+<div align="center">
+
 # Fontbox
 
-Fontbox is a monorepo for managing font collections that combines a Next.js dashboard with an Express-based API, PostgreSQL persistence, Redis caching, and pluggable storage drivers. The repository is orchestrated with Turborepo and PNPM so the web, API, and shared packages can be developed and deployed together.
+**A cozy, self-hosted home for every font you've ever downloaded.**
 
-## Architecture overview
+Drop in font files or whole zips. Fontbox sorts them into families, previews each one in its own typeface,
+tells you when you already have something, and remembers which fonts you used on which projects.
 
-```mermaid
-flowchart TD
-    Browser((Browser)) --> Web["Next.js web app<br/>(apps/web)"]
-    Web -->|REST & cookies| API["Express API<br/>(apps/api)"]
-    API --> Prisma[(PostgreSQL via Prisma)]
-    API --> Redis[(Redis cache)]
-    API --> Storage{{Storage drivers<br/>Local / S3}}
-    subgraph Shared packages
-      UI[UI component library<br/>(packages/ui)]
-      Config[Build & styling config<br/>(packages/config)]
-    end
-    Web <--> UI
-    Web <--> Config
-    API --> Preview[Canvas preview service]
-    Preview --> Storage
-```
+</div>
 
-A deeper discussion of module boundaries, data flow, and shared libraries is available in [`docs/architecture.md`](docs/architecture.md).
+<p align="center">
+  <img src="docs/screenshots/library.jpg" alt="The Fontbox library: every font previewed in its own typeface with custom sample text" width="100%">
+</p>
+<p align="center">
+  <img src="docs/screenshots/family.jpg" alt="A font family page with an editable type tester, background moods, waterfall and an organise panel" width="100%">
+</p>
 
-## Prerequisites
+## Why
 
-- Node.js 20 (the workflow uses Node 20 as the baseline runtime).
-- PNPM 8.15 (enabled via Corepack in scripts and the CI pipeline).
-- PostgreSQL 16 and Redis 7 (either local services or provided by Docker Compose).
-- Optional: AWS credentials if you plan to use the S3 storage driver.
+Fonts get downloaded for a project, then vanish into a Downloads folder. Months later you need one again, can't
+find it, and download it a second time. Fontbox is the shelf they should have gone on.
 
-## Local setup
+- **Never download twice:** every file is fingerprinted. Add something you already have and Fontbox tells you where it is.
+- **See everything at a glance:** every font renders in its own face, with your own preview text and size.
+- **Families, not files:** styles are grouped automatically, and TTF/OTF/WOFF/WOFF2 copies of the same style are kept together.
+- **Organise your way:** categories (auto-suggested on upload), tags, favourites, notes and a "got it from" link.
+- **Remember what you used:** pin families to projects with roles like Heading, Body or Logo, and see them as a mini style guide.
+- **Proper specimens:** an editable type tester with background moods, variable-axis sliders, waterfall, glyph browser and pairings.
+- **⌘K everything:** search fonts, designers, tags and projects. If it isn't there, you don't have it.
 
-1. **Install dependencies**
-   ```bash
-   corepack enable
-   pnpm install
-   ```
-2. **Provision environment variables**
-   ```bash
-   cp .env.example .env
-   ```
-   Adjust secrets (JWT keys, database URLs, etc.) to match your environment. All runtime configuration is validated through the schema in `apps/api/src/config/env.ts`.
-3. **Prepare the database**
-   ```bash
-   pnpm --filter api prisma migrate dev
-   pnpm --filter api prisma:seed
-   ```
-   The seed script populates demo data such as users, tags, categories, and projects so the dashboard renders meaningful content out of the box.
-4. **Start the development servers**
-   ```bash
-   pnpm dev
-   ```
-   Turborepo runs the API (`apps/api`) and web (`apps/web`) apps concurrently using each package's `dev` script.
+## Self-hosting with Docker
 
-### Running with Docker Compose
-
-A production-like stack can be spun up with the Compose file under `docker/compose.yml`. It provisions PostgreSQL, Redis, the API, the web app, and a shared `/storage` volume for uploaded fonts and previews.
+You need [Docker](https://docs.docker.com/get-docker/) with Compose. Fontbox runs alongside its own Postgres:
 
 ```bash
-cd docker
-docker compose up --build
+mkdir fontbox && cd fontbox
+curl -fsSLO https://raw.githubusercontent.com/brvhprince/fontbox/main/compose.yml
+docker compose up -d
 ```
 
-The Compose file exposes the API on port 4000 and the web UI on port 3000 while persisting state in named Docker volumes.
+Open **http://localhost:3000** and create an account. Database migrations run on start-up, and your font files
+live in a Docker volume. The image is published for `linux/amd64` and `linux/arm64` as
+`ghcr.io/brvhprince/fontbox` (and on Docker Hub).
 
-## Storage driver guide
+To build from source instead, clone the repo, swap `image:` for `build: .` in `compose.yml`, and run
+`docker compose up -d --build`.
 
-Fontbox supports both a local filesystem driver and an S3-backed driver via the storage abstraction in `apps/api/src/storage`.
+### Configuration
 
-- **Local driver** (`STORAGE_DRIVER=local`): Files are written relative to `STORAGE_DIR` (defaults to `uploads` inside the repo) and are served under the `/storage` route. Ensure the configured directory exists and is writable when running locally or in CI.
-- **S3 driver** (`STORAGE_DRIVER=s3`): Requires `S3_BUCKET` and `S3_REGION`, with optional credentials for non-instance roles. Objects are stored using the bucket's public URL and can generate signed download URLs.
+Put overrides in a `.env` file next to `compose.yml`:
 
-Switch drivers by updating the `.env` file or environment variables before starting the API. The helper in `apps/api/src/storage/index.ts` reads the `STORAGE_DRIVER` flag once per process and instantiates the appropriate implementation.
-
-When running the API outside Docker, create and chmod a `/storage` mount (or adjust `STORAGE_DIR`) so uploads succeed, mirroring the CI workflow.
-
-## Environment variables
-
-| Variable | Description | Default / Example |
+| Variable | Default | What it does |
 | --- | --- | --- |
-| `NODE_ENV` | Runtime mode for the API server. | `development` |
-| `PORT` | API port binding. | `3001` (overridden to 4000 in `.env.example`.) |
-| `DATABASE_URL` | Prisma connection string for PostgreSQL. | `postgresql://fontbox:fontbox@localhost:5432/fontbox?schema=public` |
-| `REDIS_URL` | Redis connection URI used for caching and sessions. | `redis://localhost:6379` |
-| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | Secrets for issuing access and refresh tokens. | Populate with secure values. |
-| `JWT_ACCESS_EXPIRES_IN` / `JWT_REFRESH_EXPIRES_IN` | Lifetimes for issued tokens. | `15m` / `30d` |
-| `BCRYPT_SALT_ROUNDS` | Cost factor for password hashing. | `12` |
-| `WEB_ORIGIN` | Allowed origin for CORS and cookies. | `http://localhost:3000` |
-| `SESSION_COOKIE_NAME` / `REFRESH_COOKIE_NAME` | Cookie names for session handling. | `fontbox_session` / `fontbox_refresh` |
-| `COOKIE_DOMAIN` / `COOKIE_SECURE` | Cookie scoping and transport security flags. | Empty / `false` |
-| `STORAGE_DRIVER` | Selects `local` or `s3` storage. | `local` |
-| `STORAGE_DIR` | Root directory for the local storage driver. | `storage` |
-| `S3_*` | Bucket, region, and credentials for S3 storage. | Empty in local `.env`. |
-| `WEB_PORT`, `WEB_NODE_ENV`, `NEXT_PUBLIC_API_URL`, `API_INTERNAL_URL` | Next.js runtime configuration for the web app. | Provided in `.env.example`. |
+| `POSTGRES_PASSWORD` | `fontbox` | Database password. **Change it** if the machine is reachable by others. |
+| `FONTBOX_PORT` | `3000` | Port Fontbox is published on. |
+| `COOKIE_SECURE` | *(on in production)* | Set to `false` (in `compose.yml`) if you open Fontbox over plain `http://` from another device, e.g. `http://192.168.1.20:3000`. Leave it on behind HTTPS. |
 
-The complete list (with validation rules) lives in `apps/api/src/config/env.ts`.
+Already run Postgres? Use just the app image:
 
-## Testing
+```bash
+docker run -d --name fontbox --restart unless-stopped \
+  -p 3000:3000 -v fontbox_storage:/data/storage \
+  -e DATABASE_URL=postgresql://user:pass@host:5432/fontbox \
+  ghcr.io/brvhprince/fontbox:latest
+```
 
-- **Linting:** `pnpm lint`
-- **Type checks:** `pnpm typecheck`
-- **Unit tests:** `pnpm test` (runs Vitest across workspaces, with API tests exercising Prisma and Redis logic).
-- **Integration / Playwright:** `pnpm dlx playwright test` after installing browsers with `pnpm dlx playwright install --with-deps`. The CI pipeline caches browser binaries and Prisma artifacts so subsequent runs start quickly.
-- **End-to-end API smoke tests:** `pnpm e2e` (delegates to Vitest to execute the API integration suite).
+### Updating
 
-Ensure PostgreSQL, Redis, and the `/storage` directory are available before running integration suites—the CI workflow demonstrates the required setup sequence.
+```bash
+docker compose pull && docker compose up -d
+```
 
-## Troubleshooting
+New database migrations are applied automatically when the container starts.
 
-- **Playwright missing browsers:** Re-run `pnpm dlx playwright install --with-deps` (or remove the cache at `~/.cache/ms-playwright`) before executing tests.
-- **Prisma client mismatch:** Regenerate the client after dependency updates with `pnpm --filter api prisma generate` to refresh cached binaries.
-- **File permission errors:** Confirm the directory referenced by `STORAGE_DIR` exists and is writable; the default driver writes under `apps/uploads` when running locally and `/storage` in containers.
-- **Stale Redis cache data:** Flush Redis (`redis-cli FLUSHALL`) when testing cache-invalidation logic because the API aggressively caches font listings.
+### Backups
 
-More operational notes (including CI caching strategy and environment bootstrapping) are captured in [`docs/ci.md`](docs/ci.md).
+Everything worth keeping lives in two volumes: `fontbox_db` (Postgres) and `fontbox_storage` (font files).
+
+```bash
+docker compose exec db pg_dump -U fontbox fontbox > fontbox.sql
+docker compose cp fontbox:/data/storage ./fontbox-storage
+```
+
+### Releases
+
+Images are built and smoke-tested by GitHub Actions. Pushing a tag like `v0.2.0` publishes `:0.2.0`, `:0.2` and
+`:latest` and creates a GitHub Release. Pre-release tags (`v0.3.0-rc.1`) only publish their exact version.
+
+## A note on font licences
+
+Fontbox stores fonts **on your own server** and serves them only to you, the signed-in user. It doesn't publish
+or share them. Many commercial font licences still restrict where font files may be stored or uploaded, so check
+the terms of the fonts you add, especially if you host Fontbox somewhere other people can reach. Fontbox shows any
+licence information embedded in a font on its **About** tab.
+
+## Development
+
+You need Node 22+, pnpm 8 and a Postgres database.
+
+```bash
+pnpm install
+cp .env.example .env          # point DATABASE_URL at your Postgres
+createdb fontbox              # or create the database however you like
+pnpm db:migrate               # create the tables
+pnpm dev                      # http://localhost:3000
+```
+
+No local Postgres? `docker run -d --name fontbox-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=fontbox -p 5432:5432 postgres:17-alpine`
+matches the default `DATABASE_URL` in `.env.example`.
+
+| Script | What it does |
+| --- | --- |
+| `pnpm dev` / `build` / `start` | Run the app |
+| `pnpm db:generate` | Create a migration after editing `src/db/schema.ts` |
+| `pnpm db:migrate` | Apply migrations |
+| `pnpm db:studio` | Browse the database in Drizzle Studio |
+| `pnpm lint` / `typecheck` / `test` | Quality checks (also run in CI) |
+
+### How it fits together
+
+One Next.js 15 app (App Router, server actions, route handlers) with **Drizzle ORM** on Postgres,
+**fontkit** for reading font metadata, **Tailwind CSS v4** and **Motion** for the UI.
+
+```
+src/
+  app/          routes: (auth) login/register · (app) library, families, projects · api/* (upload, files, health)
+  components/   shell (sidebar, ⌘K), library, family, projects, upload queue, ui primitives
+  db/           Drizzle schema + client
+  lib/          sessions, queries, server actions, font parsing & ingest, file storage
+drizzle/        SQL migrations
+```
+
+Uploads are parsed on the server: Fontbox fingerprints each file, reads its name table and OS/2 metrics, and
+files it into a family. Previews load each font lazily in the browser with the FontFace API, so large libraries
+stay fast.
 
 ## Contributing
 
-1. Fork and clone the repository.
-2. Create a feature branch and commit changes with descriptive messages.
-3. Run the lint, type-check, build, and test commands before opening a PR.
-4. Submit the pull request with context about the change and screenshots for UI updates when applicable.
+Issues and pull requests are welcome. Fontbox is a personal project maintained when time allows, so please open an
+issue to discuss larger changes before building them. Run `pnpm lint && pnpm typecheck && pnpm test` before
+opening a PR.
 
-The monorepo uses Turborepo task pipelines defined in `turbo.json`, so commands automatically respect package dependency ordering.
+## Licence
 
-## License
-
-Fontbox is distributed under the GNU Affero General Public License v3.0. See [`LICENSE`](LICENSE) for the full text.
+[AGPL-3.0](LICENSE). You're free to use, modify and self-host Fontbox. If you run a modified version as a service
+for others, you must share your changes under the same licence.

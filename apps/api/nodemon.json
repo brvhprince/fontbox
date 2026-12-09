@@ -1,6 +1,0 @@
-{
-  "watch": ["src", "prisma"],
-  "ext": "ts,json",
-  "ignore": ["dist"],
-  "exec": "tsx src/server.ts"
-}

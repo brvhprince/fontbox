@@ -1,0 +1,277 @@
+name: Docker image
+
+# Builds a multi-architecture image (amd64 + arm64) on native runners, boots it
+# against Postgres as a smoke test, and publishes it to GitHub Container
+# Registry, and to Docker Hub when the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN
+# secrets are set.
+#
+#   tag v1.2.3       -> :1.2.3, :1.2, :1, :latest  (0.x releases: no :0)
+#                       + a GitHub Release with generated notes
+#                       + Docker Hub overview update
+#   tag v1.3.0-rc.1  -> :1.3.0-rc.1 only (pre-release)
+#   pull request     -> build + smoke test only, when Docker-related files change
+#   Run workflow     -> rebuild and republish a version (pick its tag under
+#                       "Use workflow from" and enter the same version)
+#
+# Merges to main don't publish anything; CI (ci.yml) still checks them.
+
+on:
+  push:
+    tags: ['v*.*.*']
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker/**
+      - package.json
+      - pnpm-lock.yaml
+      - next.config.ts
+      - drizzle/**
+      - src/instrumentation.ts
+      - src/middleware.ts
+      - src/app/api/health/**
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to (re)publish, e.g. 0.3.0
+        required: true
+        type: string
+      latest:
+        description: Also move :latest to this build
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GHCR_IMAGE: ghcr.io/${{ github.repository_owner }}/fontbox
+  PUSH: ${{ github.event_name != 'pull_request' }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Prepare
+        run: echo "PLATFORM_PAIR=${PLATFORM//\//-}" >> "$GITHUB_ENV"
+        env:
+          PLATFORM: ${{ matrix.platform }}
+
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        if: env.PUSH == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.GHCR_IMAGE }}
+
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Push by digest only; the publish job assembles the tagged multi-arch image.
+          outputs: type=image,name=${{ env.GHCR_IMAGE }},push-by-digest=true,name-canonical=true,push=${{ env.PUSH }}
+          cache-from: type=gha,scope=${{ env.PLATFORM_PAIR }}
+          cache-to: type=gha,mode=max,scope=${{ env.PLATFORM_PAIR }}
+
+      - name: Export digest
+        if: env.PUSH == 'true'
+        run: |
+          mkdir -p "${{ runner.temp }}/digests"
+          digest="${{ steps.build.outputs.digest }}"
+          touch "${{ runner.temp }}/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        if: env.PUSH == 'true'
+        with:
+          name: digests-${{ env.PLATFORM_PAIR }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Boots the real image against Postgres: migrations must apply on start-up,
+  # the health check must pass and the app must serve its pages.
+  smoke-test:
+    name: Smoke test (amd64)
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build image (from the amd64 build cache)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: fontbox:smoke
+          cache-from: type=gha,scope=linux-amd64
+
+      - name: Start Postgres and Fontbox
+        run: |
+          docker network create fontbox
+          docker run -d --name db --network fontbox \
+            -e POSTGRES_DB=fontbox -e POSTGRES_USER=fontbox -e POSTGRES_PASSWORD=fontbox \
+            postgres:17-alpine
+          for i in $(seq 1 30); do docker exec db pg_isready -U fontbox -d fontbox && break; sleep 1; done
+          docker run -d --name app --network fontbox -p 3000:3000 \
+            -e DATABASE_URL=postgresql://fontbox:fontbox@db:5432/fontbox \
+            fontbox:smoke
+
+      - name: Wait for the health check
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:3000/api/health; then echo; exit 0; fi
+            sleep 2
+          done
+          echo "Fontbox never became healthy"; exit 1
+
+      - name: Check pages and auth
+        run: |
+          set -e
+          code() { curl -s -o /dev/null -w '%{http_code}' "http://localhost:3000$1"; }
+          [ "$(code /login)" = 200 ]       || { echo "/login did not return 200"; exit 1; }
+          [ "$(code /register)" = 200 ]    || { echo "/register did not return 200"; exit 1; }
+          [ "$(code /)" = 307 ]            || { echo "/ should redirect to /login when signed out"; exit 1; }
+          [ "$(code /api/files/x)" = 401 ] || { echo "API should reject signed-out requests"; exit 1; }
+          docker logs app 2>&1 | grep -q "migrations are up to date" || { echo "migrations did not run"; exit 1; }
+          echo "All smoke checks passed"
+
+      - name: Container logs
+        if: always()
+        run: docker logs app || true
+
+  publish:
+    name: Publish multi-arch image
+    if: github.event_name != 'pull_request'
+    needs: [build, smoke-test]
+    runs-on: ubuntu-24.04
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: env.DOCKERHUB_USERNAME != ''
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: |
+            ${{ env.GHCR_IMAGE }}
+            name=docker.io/${{ secrets.DOCKERHUB_USERNAME }}/fontbox,enable=${{ env.DOCKERHUB_USERNAME != '' }}
+          # No bare major tag before 1.0 (0.x minor releases may break things),
+          # and pre-releases (v1.3.0-rc.1) only get their exact version.
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') && !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ github.event_name == 'push' && !contains(github.ref_name, '-') }}
+            type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && inputs.latest }}
+
+      - name: Create manifest lists and push
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          docker buildx imagetools create \
+            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+            $(printf '${{ env.GHCR_IMAGE }}@sha256:%s ' *)
+
+      - name: Inspect
+        run: docker buildx imagetools inspect "${{ env.GHCR_IMAGE }}:${{ steps.meta.outputs.version }}"
+
+  # Keeps the Docker Hub page in sync with docker/DOCKERHUB.md. The token needs
+  # Docker Hub's "Read, Write, Delete" scope to edit descriptions.
+  dockerhub-description:
+    name: Update Docker Hub overview
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
+    needs: publish
+    runs-on: ubuntu-24.04
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.DOCKERHUB_USERNAME != ''
+
+      - uses: peter-evans/dockerhub-description@v5
+        if: env.DOCKERHUB_USERNAME != ''
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ secrets.DOCKERHUB_USERNAME }}/fontbox
+          short-description: Cozy self-hosted font library. Spot duplicates, preview fonts, tag them, track projects.
+          readme-filepath: docker/DOCKERHUB.md
+
+  release:
+    name: Create GitHub Release
+    if: github.event_name == 'push'
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Create release with notes since the previous version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists"; exit 0
+          fi
+          args=(--verify-tag --generate-notes --title "Fontbox ${TAG#v}")
+          previous=$(git describe --tags --abbrev=0 --match 'v*.*.*' "$TAG^" 2>/dev/null || true)
+          [ -n "$previous" ] && args+=(--notes-start-tag "$previous")
+          case "$TAG" in *-*) args+=(--prerelease) ;; esac
+          gh release create "$TAG" "${args[@]}"
