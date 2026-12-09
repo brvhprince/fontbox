@@ -34,10 +34,10 @@ Or with `docker run` against your own Postgres:
 docker run -d --name fontbox --restart unless-stopped \
   -p 3000:3000 -v fontbox_storage:/data/storage \
   -e DATABASE_URL=postgresql://user:pass@host:5432/fontbox \
-  ghcr.io/brvhprince/fontbox:latest
+  pennycodes/fontbox:latest
 ```
 
-The image runs on `linux/amd64` and `linux/arm64` (PCs, servers, Apple Silicon, Raspberry Pi 4/5).
+The image runs on `linux/amd64` and `linux/arm64` (PCs, servers, Apple Silicon, Raspberry Pi 4/5). The same image is also published as `ghcr.io/brvhprince/fontbox`.
 
 ## Data
 

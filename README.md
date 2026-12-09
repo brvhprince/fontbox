@@ -41,7 +41,7 @@ docker compose up -d
 
 Open **http://localhost:3000** and create an account. Database migrations run on start-up, and your font files
 live in a Docker volume. The image is published for `linux/amd64` and `linux/arm64` as
-`ghcr.io/brvhprince/fontbox` (and on Docker Hub).
+`ghcr.io/brvhprince/fontbox` and on Docker Hub as [`pennycodes/fontbox`](https://hub.docker.com/r/pennycodes/fontbox).
 
 To build from source instead, clone the repo, swap `image:` for `build: .` in `compose.yml`, and run
 `docker compose up -d --build`.

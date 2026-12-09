@@ -1,0 +1,35 @@
+name: Docker Hub overview
+
+# Keeps the Docker Hub page in sync with docker/DOCKERHUB.md whenever it changes
+# on main, so doc edits don't have to wait for a release. The token needs Docker
+# Hub's "Read, Write, Delete" scope to edit descriptions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - docker/DOCKERHUB.md
+      - .github/workflows/dockerhub-description.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Update Docker Hub overview
+    runs-on: ubuntu-24.04
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.DOCKERHUB_USERNAME != ''
+
+      - uses: peter-evans/dockerhub-description@v5
+        if: env.DOCKERHUB_USERNAME != ''
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ secrets.DOCKERHUB_USERNAME }}/fontbox
+          short-description: Cozy self-hosted font library. Spot duplicates, preview fonts, tag them, track projects.
+          readme-filepath: docker/DOCKERHUB.md
